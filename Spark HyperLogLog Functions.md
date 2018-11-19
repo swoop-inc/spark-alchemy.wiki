@@ -55,12 +55,23 @@ com.swoop.alchemy.spark.expressions.hll.HLLFunctionRegistration.registerFunction
 import com.swoop.alchemy.spark.expressions.hll.functions._
 ```
 
+##Example set up
+
+The following examples assume we are working with 100,000 distinct IDs from 0..99,999 in a dataframe with a single column `id`. SparkSQL examples assume this data is available as a table/view called `ids`. You can create it using
+
+```scala
+spark.range(100000).createOrReplaceTempView("ids")
+```
+
 ##Basic approximate counting
+
+Let's compute the distinct count of IDs using exact counting, Spark's built-in approximate counting function and spark-alchemy's functions. We'll look at the output at different precisions.
+
+You will note that for basic approximate counts spark-alchemy requires two functions (`hll_cardinality(hll_init_agg(...))`) vs. Spark's single (`approx_count_distinct(...)`). The reason will become apparent in the next section.
 
 ###SparkSQL
 
 ```sql
--- Assume the ids table contains the numbers between 0 and 99,999 in the id column
 select
     -- exact distinct count
     count(distinct id) as cntd,
@@ -121,7 +132,6 @@ In a product environment, the pre-aggregates from step (1) and, in the case of v
 ###SparkSQL
 
 ```sql
--- Assume the ids table contains the numbers between 0 and 99,999 in the id column
 with
 -- pre-aggregates contain a binary HLL sketch column
 pre_aggregate as (
@@ -182,7 +192,6 @@ Let's change the previous example such that, instead of grouping the ID modulo 1
 ###SparkSQL
 
 ```sql
--- Assume the ids table contains the numbers between 0 and 99,999 in the id column
 with
 -- Rather than grouping the modulo 10 IDs into binary sketches, collect them in arrays
 grouped as (
