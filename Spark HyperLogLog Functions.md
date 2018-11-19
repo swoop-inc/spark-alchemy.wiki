@@ -40,7 +40,7 @@ spark-alchemy provides a richer set of HLL functions than either Spark or BigQue
 
 ## Using HLL functions
 
-###From SparkSQL
+### From SparkSQL
 
 For maximum performance and flexibility, `spark-alchemy` implements HLL functionality as [native Spark functions](https://blog.simeonov.com/2018/11/14/apache-spark-native-functions/). Similar to user-defined functions, native functions require registration using the following Scala command.
 
@@ -49,13 +49,13 @@ For maximum performance and flexibility, `spark-alchemy` implements HLL function
 com.swoop.alchemy.spark.expressions.hll.HLLFunctionRegistration.registerFunctions(spark)
 ```
 
-###From Scala
+### From Scala
 
 ```scala
 import com.swoop.alchemy.spark.expressions.hll.functions._
 ```
 
-##Example set up
+## Example set up
 
 The following examples assume we are working with 100,000 distinct IDs from 0..99,999 in a dataframe with a single column `id`. SparkSQL examples assume this data is available as a table/view called `ids`. You can create it using
 
@@ -63,13 +63,13 @@ The following examples assume we are working with 100,000 distinct IDs from 0..9
 spark.range(100000).createOrReplaceTempView("ids")
 ```
 
-##Basic approximate counting
+## Basic approximate counting
 
 Let's compute the distinct count of IDs using exact counting, Spark's built-in approximate counting function and spark-alchemy's functions. We'll look at the output at different precisions.
 
 You will note that for basic approximate counts spark-alchemy requires two functions (`hll_cardinality(hll_init_agg(...))`) vs. Spark's single (`approx_count_distinct(...)`). The reason will become apparent in the next section.
 
-###SparkSQL
+### SparkSQL
 
 ```sql
 select
@@ -89,7 +89,7 @@ select
 from ids
 ```
 
-###Scala
+### Scala
 ```scala
 import org.apache.spark.sql.functions._
 import com.swoop.alchemy.spark.expressions.hll.functions._
@@ -110,7 +110,7 @@ spark.range(100000).select(
 ).show(false)
 ```
 
-###Output
+### Output
 ```
 +------+-------------------+-------------+-------------------------------------------------------------+
 |cntd  |anctd_spark_default|acntd_default|acntd                                                        |
@@ -119,7 +119,7 @@ spark.range(100000).select(
 +------+-------------------+-------------+-------------------------------------------------------------+
 ```
 
-##High-performance distinct counts for analytics
+## High-performance distinct counts for analytics
 
 The following example shows how to use the pre-aggregate -> re-aggregate -> finalize pattern for high-performance distinct counting. We will calculate approximate distinct counts for odd vs. even (modulo 2) IDs in three steps:
 
@@ -129,7 +129,7 @@ The following example shows how to use the pre-aggregate -> re-aggregate -> fina
 
 In a product environment, the pre-aggregates from step (1) and, in the case of very large data, re-aggregations at various granularities will be computed and persisted so that final reports can be created without having to look at the rows of data from step (1).
 
-###SparkSQL
+### SparkSQL
 
 ```sql
 with
@@ -158,7 +158,7 @@ from aggregate
 order by id_mod2
 ```
 
-###Scala
+### Scala
 
 ```scala
 spark.range(100000)
@@ -174,7 +174,7 @@ spark.range(100000)
   .show(false)
 ```
 
-###Output
+### Output
 
 ```
 +-------+-----+
@@ -185,11 +185,11 @@ spark.range(100000)
 +-------+-----+
 ```
 
-##Approximate counting of collection elements
+## Approximate counting of collection elements
 
 Let's change the previous example such that, instead of grouping the ID modulo 10 into HLL sketches, we collect them in arrays.
 
-###SparkSQL
+### SparkSQL
 
 ```sql
 with
@@ -217,7 +217,7 @@ from aggregate
 order by id_mod2
 ```
 
-###Scala
+### Scala
 ```scala
 import org.apache.spark.sql.functions._
 import com.swoop.alchemy.spark.expressions.hll.functions._
@@ -235,7 +235,7 @@ spark.range(100000)
   .show(false)
 ```
 
-###Output
+### Output
 
 ```
 +-------+-----+
@@ -246,7 +246,7 @@ spark.range(100000)
 +-------+-----+
 ```
 
-##Binding HLL sketch precision
+## Binding HLL sketch precision
 
 Imagine yourself having to build HLL sketches for various columns using the same precision. Now imagine yourself having to do this over and over in many different cells in a notebook. Wouldn't it be nice to not have to keep typing the precision when you use `hll_init_*` in your transformations? Some of us at [Swoop](https://www.swoop.com) thought so and we added `BoundHLL` just for this purpose. In the following slightly longer example we will compute approximate distinct counts for odd vs. even IDs using different precisions.
 
