@@ -297,4 +297,4 @@ val hll = BoundHLL(0.02) // Spark default is 0.05
 import hll._
 ```
 
-When you bind the precision of `hll_init_*()`, attempting to use a version with an explicit precision will generate a compiler error. This is by design. Also, to keep things consistent, we also bind the precision of Spark's own `approx_count_distinct()`.
+When you bind the precision of `hll_init_*()`, attempting to use a version with an explicit precision will generate a compiler error. This is by design. To keep things consistent, we also bind the precision of Spark's own `approx_count_distinct()`.
