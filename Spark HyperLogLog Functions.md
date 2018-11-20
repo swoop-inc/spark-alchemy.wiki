@@ -298,3 +298,35 @@ import hll._
 ```
 
 When you bind the precision of `hll_init_*()`, attempting to use a version with an explicit precision will generate a compiler error. This is by design. To keep things consistent, we also bind the precision of Spark's own `approx_count_distinct()`.
+
+## The space cost of precision
+
+HLL sketch size depends on the desired precision and is independent of data size. A simple rule of thumb is that a 2x increase in HLL cardinality estimation precision requires a 4x increase in the size of HLL sketches.
+
+```scala
+spark.range(100000)
+  .select(map(
+    Seq(0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1).flatMap { error =>
+      lit(error) :: length(hll_init_agg('id, error)) :: Nil
+    }: _*
+  ).as("lengths"))
+  .select(explode('lengths).as("error" :: "sketch_size_in_bytes" :: Nil))
+  .show(false)
+```
+```
++-----+--------------------+
+|error|sketch_size_in_bytes|
++-----+--------------------+
+|0.005|43702               |
+|0.01 |10933               |
+|0.02 |2741                |
+|0.03 |1377                |
+|0.04 |693                 |
+|0.05 |353                 |
+|0.06 |353                 |
+|0.07 |181                 |
+|0.08 |181                 |
+|0.09 |181                 |
+|0.1  |96                  |
++-----+--------------------+
+```
