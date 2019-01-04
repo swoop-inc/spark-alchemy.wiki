@@ -26,6 +26,8 @@ spark-alchemy provides a richer set of HLL functions than either Spark or BigQue
 
 - **`hll_cardinality(hll_sketch)`**: returns the cardinality (distinct count) of items in the set represented by the HLL sketch.
 
+- **`hll_intersect_cardinality(hll_sketch, hll_sketch)`**: computes a merged (unioned) sketch and uses the fact that |A intersect B| = (|A| + |B|) - |A union B| to estimate the intersection cardinality of the two sketches.
+
 - **`hll_init(column[, precision])`**: creates an HLL sketch (a binary column) for each value in `column`. `hll_init()` is designed for use outside of aggregation (GROUP BY) as a privacy protection tool (because it hashes potentially sensitive IDs) and/or to prepare granular data for re-aggregation. Instead of `hll_init()`, you will typically use `hll_init_agg()`.
 
     - **`precision`**: here and everywhere else, determines the maximum error for cardinality computation. The smaller the precision, the greater the size of the binary sketch. The default value is 0.05, just as with Spark's `approx_distinct_count()`. See [HLL in Spark](https://databricks.com/blog/2016/05/19/approximate-algorithms-in-apache-spark-hyperloglog-and-quantiles.html) for background on the relationship between precision and computation cost. Sometimes, it is worth using low precision and suffering the slow computation as long as the data can be pre-aggregated as follow-on re-aggregation will perform much faster on the existing aggregates.
@@ -37,6 +39,8 @@ spark-alchemy provides a richer set of HLL functions than either Spark or BigQue
 - **`hll_init_collection_agg(array_or_map_column[, precision])`:** like `hll_init_collection()`, but designed for use with aggregation (GROUP BY), i.e., it creates a sketch for all values in the arrays/maps of a group. Logically equivalent to `hll_merge(hll_init_collection(...))`.
 
 - **`hll_merge(hll_sketch)`**: merges HLL sketches during an aggregation operation.
+
+- **`hll_row_merge(hll_sketches*)`**: merges multiple sketches in one row into a single field.
 
 ## Using HLL functions
 
