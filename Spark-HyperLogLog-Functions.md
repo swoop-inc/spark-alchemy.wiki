@@ -14,6 +14,8 @@ Precise distinct counts are expensive to compute in Spark because:
 
 - [HLL in Spark](https://databricks.com/blog/2016/05/19/approximate-algorithms-in-apache-spark-hyperloglog-and-quantiles.html)
 
+- [High-performance advanced analytics with spark-alchemy](https://databricks.com/session_eu19/high-performance-advanced-analytics-with-spark-alchemy) presented at the Spark+AI Summit 
+
 ## spark-alchemy's approach to approximate counting
 
 The HLL Spark native functions in spark-alchemy provide two key benefits:
@@ -22,27 +24,51 @@ The HLL Spark native functions in spark-alchemy provide two key benefits:
 
 2. They enable interoperability at the HLL sketch level with other data processing systems. We use an open-source [HLL library](https://github.com/aggregateknowledge/java-hll) with an independent [storage specification](https://github.com/aggregateknowledge/hll-storage-spec) and [built-in support for Postgres-compatible databases](https://github.com/citusdata/postgresql-hll) and even [JavaScript](https://github.com/aggregateknowledge/js-hll). This allows Spark to serve as a universal data (pre-)processing platform for systems that require fast query turnaround times, e.g., portals & dashboards.
 
+spark-alchemy allows selecting between two underlying HLL implementations:
+
+- The Aggregate Knowledge (`AGKN` or `AGGREGATE_KNOWLEDGE`) implementation is compatible with Postgres.
+
+- The StreamLib (`STRM` or `STREAM_LIB`) implementation uses an improved cardinality estimation algorithm (HLL++) that corrects some bias and improves accuracy.
+
+
 spark-alchemy provides a richer set of HLL functions than either Spark or BigQuery. The full list of HLL functions is:
 
-- **`hll_cardinality(hll_sketch)`**: returns the cardinality (distinct count) of items in the set represented by the HLL sketch.
+- **`hll_cardinality(hll_sketch[, implementation])`**: returns the cardinality (distinct count) of items in the set represented by the HLL sketch.
+    - **`implementation`**: here and everywhere else, determines the underlying HLL implementation to use (one of `AGKN`/`AGGREGATE_KNOWLEDGE`/`STRM`/`STREAM_LIB`). See "Default Implementation" below for other ways to configure which implementation is used.
 
-- **`hll_intersect_cardinality(hll_sketch, hll_sketch)`**: computes a merged (unioned) sketch and uses the fact that |A intersect B| = (|A| + |B|) - |A union B| to estimate the intersection cardinality of the two sketches.
+- **`hll_intersect_cardinality(hll_sketch, hll_sketch[, implementation])`**: computes a merged (unioned) sketch and uses the fact that |A intersect B| = (|A| + |B|) - |A union B| to estimate the intersection cardinality of the two sketches.
 
-- **`hll_init(column[, precision])`**: creates an HLL sketch (a binary column) for each value in `column`. `hll_init()` is designed for use outside of aggregation (GROUP BY) as a privacy protection tool (because it hashes potentially sensitive IDs) and/or to prepare granular data for re-aggregation. Instead of `hll_init()`, you will typically use `hll_init_agg()`.
+- **`hll_init(column[, relativeSD[, implementation]])`**: creates an HLL sketch (a binary column) for each value in `column`. `hll_init()` is designed for use outside of aggregation (GROUP BY) as a privacy protection tool (because it hashes potentially sensitive IDs) and/or to prepare granular data for re-aggregation. Instead of `hll_init()`, you will typically use `hll_init_agg()`.
 
-    - **`precision`**: here and everywhere else, determines the maximum error for cardinality computation. The smaller the precision, the greater the size of the binary sketch. The default value is 0.05, just as with Spark's `approx_distinct_count()`. See [HLL in Spark](https://databricks.com/blog/2016/05/19/approximate-algorithms-in-apache-spark-hyperloglog-and-quantiles.html) for background on the relationship between precision and computation cost. Sometimes, it is worth using low precision and suffering the slow computation as long as the data can be pre-aggregated as follow-on re-aggregation will perform much faster on the existing aggregates.
+    - **`relativeSD`**: here and everywhere else, determines the expected relative error for cardinality computation. The smaller the error, the greater the size of the binary sketch. The default value is 0.05 (5%), just as with Spark's `approx_distinct_count()`. 
+    - The name `relativeSD` stands for relative standard deviation as the confidence interval for the error is at one standard deviation (SD) around the mean. In a true normal (Gaussian) distribution, 68% of values fall within one standard deviation from the mean. For HLL, Google suggests using a 65% confidence interval (CI) for 1 SD instead of 68%. The relative error at 95% CI (2 SD) will be twice as large and at 99% (3 SD, again Google suggests a slightly more conservative value than the 99.7% for a true Gaussian) four times as large.
+    - See [HLL in Spark](https://databricks.com/blog/2016/05/19/approximate-algorithms-in-apache-spark-hyperloglog-and-quantiles.html) for background on the relationship between precision and computation cost. Sometimes, it is worth using high precision and suffering the slow computation as long as the data can be pre-aggregated as follow-on re-aggregation will perform much faster on the existing aggregates. 
 
-- **`hll_init_agg(column[, precision])`**: like `hll_init()`, it creates an HLL sketch, but designed for use with aggregation (GROUP BY), i.e., it creates a sketch for all values in a group. Logically equivalent to `hll_merge(hll_init(...))`.
+- **`hll_init_agg(column[, relativeSD[, implementation]])`**: like `hll_init()`, it creates an HLL sketch, but designed for use with aggregation (GROUP BY), i.e., it creates a sketch for all values in a group. Logically equivalent to `hll_merge(hll_init(...))`.
 
-- **`hll_init_collection(array_or_map_column[, precision])`**: creates an HLL sketch for each value in the column, which has to be an array or a map. Having collection versions of HLL functions is a performance optimization, eliminating the need to explode & re-group data.
+- **`hll_init_collection(array_or_map_column[, relativeSD[, implementation]])`**: creates an HLL sketch for each value in the column, which has to be an array or a map. Having collection versions of HLL functions is a performance optimization, eliminating the need to explode & re-group data.
 
-- **`hll_init_collection_agg(array_or_map_column[, precision])`:** like `hll_init_collection()`, but designed for use with aggregation (GROUP BY), i.e., it creates a sketch for all values in the arrays/maps of a group. Logically equivalent to `hll_merge(hll_init_collection(...))`.
+- **`hll_init_collection_agg(array_or_map_column[, relativeSD[, implementation]])`:** like `hll_init_collection()`, but designed for use with aggregation (GROUP BY), i.e., it creates a sketch for all values in the arrays/maps of a group. Logically equivalent to `hll_merge(hll_init_collection(...))`.
 
-- **`hll_merge(hll_sketch)`**: merges HLL sketches during an aggregation operation.
+- **`hll_merge(hll_sketch[, implementation])`**: merges HLL sketches during an aggregation operation.
 
-- **`hll_row_merge(hll_sketches*)`**: merges multiple sketches in one row into a single field.
+- **`hll_row_merge([implementation,] hll_sketches*)`**: merges multiple sketches in one row into a single field.
+
+- **`hll_convert(hll_sketch, from, to)`**: Converts between sketch types. Currently the only conversion supported is StreamLib to Aggregate Knowledge—this can be used to load existing StreamLib sketches into Postgres. 
+    
+    - **NOTE:** converted sketches SHOULD NOT be merged with non-converted sketches of the same type—it will result in double counting of all values that are present in both a converted and "native" sketch.
 
 ## Using HLL functions
+
+### Default Implementation
+
+You can change the default HLL implementation used via a Spark session setting (`com.swoop.alchemy.spark.expressions.hll.#IMPLEMENTATION_CONFIG_KEY`):
+
+```scala
+spark.conf.set("com.swoop.alchemy.hll.implementation", "AGGREGATE_KNOWLEDGE")
+```
+
+If the config value is unset the default implementation will be StreamLib.
 
 ### From SparkSQL
 
@@ -52,6 +78,8 @@ For maximum performance and flexibility, `spark-alchemy` implements HLL function
 // Register spark-alchemy HLL functions for use from SparkSQL
 com.swoop.alchemy.spark.expressions.hll.HLLFunctionRegistration.registerFunctions(spark)
 ```
+
+**NOTE:** OSS Spark has an extension mechanism for automatically registering native function ([SPARK-25560](https://issues.apache.org/jira/browse/SPARK-25560)). Unfortunately, this and other Spark extensions such as custom optimization rules don't work by default on Databricks, where we do much of our Spark processing, which is why we have not prioritized implementing this capability. PRs are welcome. (To learn more about Spark extensions, see [this presentation](https://www.slideshare.net/databricks/how-to-extend-apache-spark-with-customized-optimizations).)
 
 ### From Scala
 
@@ -191,7 +219,7 @@ spark.range(100000)
 
 ## Approximate counting of collection elements
 
-Let's change the previous example such that, instead of grouping the ID modulo 10 into HLL sketches, we collect them in arrays.
+Let's change the previous example such that, instead of grouping the IDs modulo 10 into HLL sketches, we collect them in arrays.
 
 ### SparkSQL
 
@@ -303,6 +331,8 @@ import hll._
 
 When you bind the precision of `hll_init_*()`, attempting to use a version with an explicit precision will generate a compiler error. This is by design. To keep things consistent, we also bind the precision of Spark's own `approx_count_distinct()`.
 
+`BoundHLL.apply()` takes an optional implicit `Implementation`, which allows you to specify the HLL implementation used.
+
 ## The space cost of precision
 
 HLL sketch size depends on the desired precision and is independent of data size. A simple rule of thumb is that a 2x increase in HLL cardinality estimation precision requires a 4x increase in the size of HLL sketches.
@@ -334,3 +364,9 @@ spark.range(100000)
 |0.1  |96                  |
 +-----+--------------------+
 ```
+
+## PostgreSQL Interoperablity
+
+If the Aggregate Knowledge implementation is used, the binary sketches can be prepared in Spark, and then loaded into Postgres and re-aggreated/counted there.
+
+An example of loading sketches using the JDBC connector can be found [in the test suite](https://github.com/swoop-inc/spark-alchemy/blob/master/alchemy/src/test/scala/com/swoop/alchemy/spark/expressions/hll/PostgresInteropTest.scala). See the [Aggregate Knowledge documentation](https://github.com/aggregateknowledge/java-hll#usage) for information about serializing the binary data out as hex to load in Postgres via other methods.
