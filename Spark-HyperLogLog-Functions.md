@@ -365,7 +365,152 @@ spark.range(100000)
 +-----+--------------------+
 ```
 
-## PostgreSQL Interoperablity
+## Python Interoperability
+
+The script below lays out a simple way to register and use `spark-alchemy` HLL functions through PySpark. Note
+that this is just an example, and can be expanded upon greatly to mirror [HLLFunctions](
+../../blob/master/alchemy/src/main/scala/com/swoop/alchemy/spark/expressions/hll/HLLFunctions.scala).
+
+```python
+from pyspark.sql import SparkSession
+from pyspark.sql import Column
+from pyspark import SparkContext
+from pyspark.sql.functions import expr, col, array
+
+
+def register_hll_functions(sc: SparkContext):
+    sc._jvm.com.swoop.alchemy.spark.expressions.hll.HLLFunctionRegistration.registerFunctions(spark._jsparkSession)
+
+
+def hll_init(c: Column) -> Column:
+    """
+    Creates a composable HLL sketch for each row
+    """
+    return expr('hll_init({})'.format(unsafe_sql(c)))
+
+
+def hll_init_collection(c: Column) -> Column:
+    """
+    Creates a composable HLL sketch for each input row. Column must be a collection type (array, map), and collection
+    elements are treated as individual values.
+    """
+    return expr('hll_init_collection({})'.format(unsafe_sql(c)))
+
+
+def hll_init_agg(c: Column) -> Column:
+    """
+    Combines all input into a single HLL sketch
+    """
+    return expr('hll_init_agg({})'.format(unsafe_sql(c)))
+
+
+def hll_init_collection_agg(c: Column) -> Column:
+    """
+    Combines all input into a single HLL sketch. Column must be a collection type (array, map), and collection
+    elements are treated as individual values.
+    """
+    return expr('hll_init_collection_agg({})'.format(unsafe_sql(c)))
+
+
+def hll_merge(c: Column) -> Column:
+    """
+    Aggregates all sketches into a single merged sketch that represents the union of the constituents.
+    """
+    return expr('hll_merge({})'.format(unsafe_sql(c)))
+
+
+def hll_row_merge(*c: Column) -> Column:
+    """
+    Merges multiple "sketches" in one row into a single field.
+    """
+    return expr('hll_row_merge({})'.format(', '.join(list(map(unsafe_sql, c)))))
+
+
+def hll_cardinality(c: Column) -> Column:
+    """
+    Returns the estimated cardinality of an HLL "sketch"
+    """
+    return expr('hll_cardinality({})'.format(unsafe_sql(c)))
+
+
+def hll_intersect_cardinality(left: Column, right: Column) -> Column:
+    """
+    Returns the estimated intersection cardinality of the binary representations produced by
+    HyperLogLog. Computes a merged (unioned) sketch and uses the fact that |A intersect B| = (|A| + |B|) - |A union B|.
+    Returns null if both sketches are null, but 0 if only one is
+    """
+    return expr('hll_intersect_cardinality({})'.format(', '.join(list(map(unsafe_sql, [left, right])))))
+
+
+def unsafe_sql(c: Column) -> str:
+    return c._jc.expr.__call__().sql.__call__()
+
+
+if __name__ == '__main__':
+    spark = SparkSession.builder.appName('foo').getOrCreate()
+    sc = spark.sparkContext
+
+    # Register HLL functions
+    register_hll_functions(sc)
+
+    ids = spark \
+        .range(100000). \
+        toDF('primary_id') \
+        .withColumn('secondary_ids', array(col('primary_id') + 1, col('primary_id') + 2, col('primary_id') + 3))
+
+    # primary_id cardinality
+    ids.select(hll_cardinality(hll_init_agg(col('primary_id'))).alias('primary_ids_count')).show()
+
+    # Alternately, you can do
+    ids.select(hll_cardinality(hll_merge(hll_init(col('primary_id')))).alias('primary_ids_count')).show()
+
+    # secondary_ids cardinality per row
+    ids.select(
+        col('*'),
+        hll_cardinality(hll_init_collection(col('secondary_ids'))).alias('secondary_ids_count_per_row'),
+    ).show()
+
+    # secondary_ids cardinality across all rows
+    ids.select(
+        hll_cardinality(hll_init_collection_agg(col('secondary_ids'))).alias('secondary_ids_count'),
+    ).show()
+
+    # Alternately, you can do
+    ids.select(
+        hll_cardinality(hll_merge(hll_init_collection(col('secondary_ids')))).alias('secondary_ids_count'),
+    ).show()
+
+    # For each row, compute |primary_id union secondary_ids|
+    ids.select(
+        col('*'),
+        hll_cardinality(
+            hll_row_merge(hll_init(col('primary_id')), hll_init_collection(col('secondary_ids')))
+        ).alias('primary_and_secondary_id_count')
+    ).show()
+
+    # For each row, compute |primary_id intersect secondary_ids|
+    ids.select(
+        col('*'),
+        hll_intersect_cardinality(
+            hll_init(col('primary_id')),
+            hll_init_collection(col('secondary_ids'))
+        ).alias('primary_and_secondary_intersect_count')
+    ).show()
+
+    sc.stop()
+```
+
+Run the script using `spark-submit` with the comma separated URLs of the requisite JARs:
+```
+spark-submit --jars <url_prefix>/spark-alchemy-x.y.z.jar,<url_prefix>/hll-x.y.z.jar num_ids.py
+```
+
+Alternately, one can also assemble a fat JAR of `spark-alchemy`. (Look at the [README](../../blob/master/README.md) for instructions on how to do this):
+```
+spark-submit --jars <url_prefix>/spark-alchemy-assembly-x.y.z.jar num_ids.py
+```
+
+## PostgreSQL Interoperability
 
 If the Aggregate Knowledge implementation is used, the binary sketches can be prepared in Spark, and then loaded into Postgres and re-aggreated/counted there.
 
