@@ -516,3 +516,5 @@ spark-submit --jars <url_prefix>/spark-alchemy-assembly-x.y.z.jar num_ids.py
 If the Aggregate Knowledge implementation is used, the binary sketches can be prepared in Spark, and then loaded into Postgres and re-aggreated/counted there.
 
 An example of loading sketches using the JDBC connector can be found [in the test suite](https://github.com/swoop-inc/spark-alchemy/blob/master/alchemy/src/test/scala/com/swoop/alchemy/spark/expressions/hll/PostgresInteropTest.scala). See the [Aggregate Knowledge documentation](https://github.com/aggregateknowledge/java-hll#usage) for information about serializing the binary data out as hex to load in Postgres via other methods.
+
+**Note: it's not currently possible to *add* values to sketches prepared in Spark from Postgres, as this would require exactly replicating the hashing functions that were used when building the sketch**
