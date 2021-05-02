@@ -5,6 +5,6 @@ Once you build some native functions, you have to make a decision whether you wa
 
 Once you have built one or more native functions, you create a registration object that extends `NativeFunctionRegistration` and implements `expressions`, e.g., the way [`HLLFunctionRegistration`](https://github.com/swoop-inc/spark-alchemy/blob/master/alchemy/src/main/scala/com/swoop/alchemy/spark/expressions/hll/HLLFunctionRegistration.scala) does. As the comment in `NativeFunctionRegistration` says, this is code pulled from [`FunctionRegistry`](https://github.com/apache/spark/blob/master/sql/catalyst/src/main/scala/org/apache/spark/sql/catalyst/analysis/FunctionRegistry.scala) in OSS Spark. 
 
-To use the functions from SparkSQL, you have to register them by calling the equivalent of `HLLFunctionRegistration.register(spark)`.
+To use the functions from SparkSQL, you have to register them by calling the equivalent of `HLLFunctionRegistration.registerFunctions(spark)`.
 
 That's all there is to it.
